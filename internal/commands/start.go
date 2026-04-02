@@ -3,6 +3,7 @@ package commands
 import "github.com/AshokShau/gotdbot"
 
 func startHandler(c *gotdbot.Client, ctx *gotdbot.Context) error {
+
 	text := `Welcome to <b>QuotLyBot</b>! 🚀
 
 Transform messages into stunning quote stickers!

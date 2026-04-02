@@ -21,6 +21,9 @@ func LoadCmd(d *gotdbot.Dispatcher, cnf *config.Config) {
 	d.AddHandler(handlers.NewCommand("help", helpHandler))
 	d.AddHandler(handlers.NewCommand("qb", qbHandler))
 	d.AddHandler(handlers.NewCommand("q", qHandler))
+	d.AddHandler(handlers.NewCommand("qs", qsHandler))
+	d.AddHandler(handlers.NewCommand("qd", qdHandler))
+	d.AddHandler(handlers.NewCommand("reload", reloadHandler))
 	d.AddHandler(handlers.NewUpdateNewCallbackQuery(nil, voteHandler))
 
 	pvtFilter := func(u *gotdbot.UpdateNewMessage) bool {
