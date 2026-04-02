@@ -11,6 +11,7 @@ Transform messages into stunning quote stickers!
 - **Emoji Styles**: Set style with `/qb apple`, `google`, `twitter`, `joypixels`, `blob`.
 - **Media Support**: `/q m` to include media, `/q c` to crop.
 - **Replies**: `/q r` to show the replied message.
+- **Pack Creation**: `/qs` to create a sticker pack from quotes and `/qd` to remove sticker.
 - **Ratings**: 👍👎 buttons on quotes to let users rate them.
 
 ## TODO

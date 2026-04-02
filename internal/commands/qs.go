@@ -2,12 +2,18 @@ package commands
 
 import (
 	"fmt"
+	"image"
+	_ "image/jpeg"
+	"image/png"
 	"math/rand"
+	"os"
+	"regexp"
 	"strings"
 
 	"quotLy/internal/utils"
 
 	"github.com/AshokShau/gotdbot"
+	"github.com/disintegration/imaging"
 )
 
 const (
@@ -31,13 +37,49 @@ func qsHandler(c *gotdbot.Client, ctx *gotdbot.Context) error {
 		return nil
 	}
 
-	sticker, ok := repliedMsg.Content.(*gotdbot.MessageSticker)
-	if !ok {
-		_, _ = m.ReplyText(c, "Please reply to a sticker.", nil)
+	var inputFile gotdbot.InputFile
+	var stickerFormat gotdbot.StickerFormat
+	var stickerEmoji string
+
+	switch content := repliedMsg.Content.(type) {
+	case *gotdbot.MessageSticker:
+		inputFile = gotdbot.InputFileRemote{Id: content.Sticker.Sticker.Remote.Id}
+		stickerFormat = content.Sticker.Format
+		stickerEmoji = content.Sticker.Emoji
+	case *gotdbot.MessagePhoto:
+		if len(content.Photo.Sizes) == 0 {
+			_, _ = m.ReplyText(c, "Photo has no sizes.", nil)
+			return nil
+		}
+
+		largestSize := content.Photo.Sizes[len(content.Photo.Sizes)-1]
+		fileId := largestSize.Photo.Id
+		file, err := c.DownloadFile(fileId, 0, 0, 1, &gotdbot.DownloadFileOpts{Synchronous: true})
+		if err != nil {
+			_, _ = m.ReplyText(c, fmt.Sprintf("Failed to download photo: %v", err), nil)
+			return nil
+		}
+
+		if file.Local == nil || file.Local.Path == "" {
+			_, _ = m.ReplyText(c, "Downloaded file path is empty", nil)
+			return nil
+		}
+
+		pngPath, err := convertToPng(file.Local.Path)
+		if err != nil {
+			_, _ = m.ReplyText(c, fmt.Sprintf("Failed to convert photo to png: %v", err), nil)
+			return nil
+		}
+		defer os.Remove(pngPath)
+
+		inputFile = gotdbot.InputFileLocal{Path: pngPath}
+		stickerFormat = gotdbot.StickerFormatWebp{}
+	default:
+		_, _ = m.ReplyText(c, "Please reply to a sticker or photo.", nil)
 		return nil
 	}
 
-	emoji := resolveEmoji(strings.Fields(m.Text()), sticker.Sticker.Emoji)
+	emoji := resolveEmoji(m.Text(), stickerEmoji)
 	botUsername, err := getBotUsername(c)
 	if err != nil {
 		_, _ = m.ReplyText(c, err.Error(), nil)
@@ -45,12 +87,41 @@ func qsHandler(c *gotdbot.Client, ctx *gotdbot.Context) error {
 	}
 
 	inputSticker := gotdbot.InputSticker{
-		Sticker: gotdbot.InputFileRemote{Id: sticker.Sticker.Sticker.Remote.Id},
+		Sticker: inputFile,
 		Emojis:  emoji,
-		Format:  sticker.Sticker.Format,
+		Format:  stickerFormat,
 	}
 
 	return handleStickerPack(c, m, inputSticker, botUsername)
+}
+
+// convertToPng reads an image file, resizes it to fit within 512x512, converts it to PNG, and returns the new file path.
+func convertToPng(inputPath string) (string, error) {
+	inFile, err := os.Open(inputPath)
+	if err != nil {
+		return "", err
+	}
+	defer inFile.Close()
+
+	img, _, err := image.Decode(inFile)
+	if err != nil {
+		return "", err
+	}
+
+	resizedImg := imaging.Fit(img, 512, 512, imaging.Lanczos)
+
+	outputPath := inputPath + ".png"
+	outFile, err := os.Create(outputPath)
+	if err != nil {
+		return "", err
+	}
+	defer outFile.Close()
+
+	if err := png.Encode(outFile, resizedImg); err != nil {
+		return "", err
+	}
+
+	return outputPath, nil
 }
 
 // validateQsRequest checks group membership, admin status, and reply presence.
@@ -62,16 +133,23 @@ func validateQsRequest(c *gotdbot.Client, m *gotdbot.Message) error {
 		return fmt.Errorf("only admins can use this command")
 	}
 	if m.ReplyToMessageID() == 0 {
-		return fmt.Errorf("please reply to a sticker")
+		return fmt.Errorf("please reply to a sticker or photo")
 	}
 	return nil
 }
 
-// resolveEmoji picks emoji from args, the sticker's own emoji, or a random default.
-func resolveEmoji(args []string, stickerEmoji string) string {
-	if len(args) > 1 {
-		return args[1]
+// resolveEmoji picks emoji from the command text, the sticker's own emoji, or a random default.
+func resolveEmoji(text, stickerEmoji string) string {
+	reEmoji := regexp.MustCompile(`[\x{1F600}-\x{1F64F}]|[\x{2694}-\x{2697}]|[\x{2702}-\x{27B0}]|[\x{1F926}-\x{1F937}]|[\x{1F300}-\x{1F5FF}]|[\x{1F680}-\x{1F6FF}]|[\x{2600}-\x{26FF}]`)
+
+	emojis := reEmoji.FindAllString(text, -1)
+	if len(emojis) > 0 {
+		if len(emojis) > 20 {
+			emojis = emojis[:20]
+		}
+		return strings.Join(emojis, "")
 	}
+
 	if stickerEmoji != "" {
 		return stickerEmoji
 	}
